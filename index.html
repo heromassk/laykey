@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline'; connect-src https://*.googleapis.com; frame-src https://accounts.google.com; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline'; connect-src https://*.googleapis.com http://localhost:3030; frame-src https://accounts.google.com; img-src 'self' data:">
 <title>API Key Manager</title>
 <script>/* chống nhúng trang vào khung ẩn (GitHub Pages không đặt được header chống) */ if(window.top!==window.self){document.documentElement.style.display='none';try{window.top.location=window.self.location;}catch(e){}}</script>
 <style>
@@ -23,6 +23,9 @@ button.rot:hover:not(:disabled){background:#eff4ff;border-color:#1d4ed8}
 button.del:hover:not(:disabled){background:#fdecea;border-color:#b42318}
 button.dl{background:#334155;border-color:#334155;color:#fff}
 button.dl:hover:not(:disabled){background:#1e293b;border-color:#1e293b;color:#fff}
+button.app{background:#15803d;border-color:#15803d;color:#fff}
+button.app:hover:not(:disabled){background:#166534;border-color:#166534;color:#fff}
+.err a{color:inherit;text-decoration:underline}
 button:disabled{opacity:.5;cursor:not-allowed}
 button:focus-visible,input:focus-visible{outline:3px solid #93b4fb;outline-offset:1px}
 input{font:inherit;border:1px solid #cbd5e1;border-radius:6px;padding:7px 10px;width:260px;max-width:100%}
@@ -92,6 +95,7 @@ footer{border-top:1px solid var(--line);background:var(--soft);color:var(--sub);
 .spin{width:16px;height:16px;border:2px solid #cbd5e1;border-top-color:var(--brand);border-radius:50%;animation:s .8s linear infinite}
 @keyframes s{to{transform:rotate(360deg)}}
 .actions .left{display:flex;gap:8px;flex-wrap:wrap}
+#dlslot{display:flex;gap:8px;flex-wrap:wrap}
 @media(max-width:820px){#s2 .head{flex-wrap:wrap}}
 .err{display:none;background:var(--badbg);color:var(--bad);border:1px solid #f5c2bd;border-radius:8px;padding:12px 14px;margin-bottom:14px}
 .err.on{display:block}
@@ -229,6 +233,7 @@ function friendly(e){
   if(low.includes('quota')&&low.includes('project')) return 'Tài khoản đã hết lượt tạo dự án. Hãy chọn một dự án có sẵn, hoặc xóa bớt dự án không dùng (dự án đã xóa vẫn chiếm chỗ khoảng 30 ngày).';
   if(low.includes('billing')) return 'Google yêu cầu bật thanh toán cho dự án này. Hãy chọn dự án khác. (Chi tiết: '+m+')';
   if(e.reason==='SERVICE_DISABLED'||/has not been used in project|is disabled/.test(m)) return 'Công cụ chưa được cấu hình xong ở phía chủ ứng dụng (chưa bật một dịch vụ Google). Hãy báo cho người gửi link cho bạn. Chi tiết: '+m;
+  if(e.status===429||e.reason==='RATE_LIMIT_EXCEEDED'||e.reason==='RESOURCE_EXHAUSTED') return 'Google đang tạm giới hạn vì thao tác quá nhanh. Đợi khoảng 1 phút rồi bấm Thử lại.';
   if(e.status===403) return 'Tài khoản không có quyền làm việc này. Nếu là tài khoản công ty hoặc trường học, quản trị viên có thể đã chặn; hãy dùng Gmail cá nhân. (Chi tiết: '+m+')';
   return m;
 }
@@ -308,7 +313,12 @@ if(DEMO){
 let busy=false, projects=[], lastRun=null;
 const LABELS=['Gemini','YouTube'], SVC={Gemini:GEM,YouTube:YT}, OWN=CLIENT_ID.split('-')[0]; // số dự án chứa app đăng nhập: cấm xóa
 function el(tag,cls,text){const e=document.createElement(tag); if(cls)e.className=cls; if(text!=null)e.textContent=text; return e;}
-function showErr(id,msg){const e=$(id); e.textContent=msg||''; e.classList.toggle('on',!!msg);}
+function showErr(id,msg){ // địa chỉ trang trong câu báo lỗi thành link bấm được
+  const e=$(id); e.replaceChildren(); e.classList.toggle('on',!!msg); if(!msg) return;
+  String(msg).split(/((?:https:\/\/)?console\.cloud\.google\.com[^\s)]*|https:\/\/[^\s)]+)/).forEach((p,i)=>{
+    if(i%2){ const a=el('a',null,p.replace(/[.,]$/,'')); a.href=(p.startsWith('http')?'':'https://')+a.textContent; a.target='_blank'; a.rel='noopener'; e.append(a,p.match(/[.,]$/)?.[0]||''); }
+    else e.append(p); });
+}
 function go(n){
   if(busy) return;
   $$('.step').forEach((s,i)=>s.classList.toggle('on',i===n-1));
@@ -377,7 +387,10 @@ async function loadProjects(){
   list.replaceChildren(Object.assign(el('div','loading'),{innerHTML:'<span class="spin"></span>Đang đọc danh sách dự án…'}));
   try{ projects=await listProjects(); }catch(e){ list.replaceChildren(); showErr('#err2',friendly(e)); return; }
   list.replaceChildren();
-  if(!projects.length){ list.append(el('div','loading','Tài khoản chưa có dự án nào. Bấm "Tạo dự án mới" ở trên.')); $('#sum').textContent='0 dự án'; return; }
+  if(!projects.length){ // khách mới: một nút làm hết (tạo dự án → bật API → tạo 2 key → kiểm tra)
+    const box=el('div','loading','Tài khoản chưa có dự án nào. '), b=el('button','main','Tạo dự án và lấy key');
+    b.onclick=()=>{ if(confirm(`Tạo dự án "API Key" trong tài khoản ${email} và lấy key Gemini + YouTube?`)) run({name:'API Key',members:[]},'get',true); };
+    box.append(b); list.append(box); $('#sum').textContent='0 dự án'; return; }
   const groups=new Map();
   projects.forEach(p=>{ const k=p.name.trim().toLowerCase(); if(!groups.has(k)) groups.set(k,{name:p.name,members:[]}); groups.get(k).members.push({p,n:-1,ks:[]}); });
   rowsAll=[...groups.values()].map(g=>{
@@ -546,9 +559,23 @@ function showKeys(g,keys){
       const txt=`API key - du an ${g.name}\nTai khoan: ${email}\nNgay: ${new Date().toLocaleString('vi-VN')}\n\n${lines}\n\nGIU FILE NAY RIENG TU. Khong gui cho ai, khong dang len mang.\n`;
       const a=el('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'})); a.download=`api-key-${g.name.replace(/[^A-Za-z0-9-]+/g,'-')}.txt`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
     };
-    $('#dlslot').replaceChildren(dl);
+    // Gửi thẳng vào YouTube Research Tool đang mở trên máy (app nhận ở localhost:3030, chỉ nhận từ trang này)
+    const sb=el('button','app','Gửi vào YouTube Research Tool');
+    sb.onclick=async()=>{
+      sb.disabled=true; showErr('#err3');
+      const body={label:g.name}; have.forEach(w=>body[w==='Gemini'?'gemini':'youtube']=keys[w].key);
+      try{
+        const r=DEMO?Object.fromEntries(have.map(w=>[w==='Gemini'?'gemini':'youtube','added'])):
+          await (await fetch(APP_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+        const added=Object.values(r).filter(v=>v==='added').length, bad=Object.values(r).filter(v=>v==='invalid').length;
+        if(bad) throw new Error('bad');
+        sb.textContent=added?`Đã gửi ${added} key vào app`:'App đã có sẵn các key này';
+      }catch{ sb.disabled=false; showErr('#err3','Chưa gửi được vào YouTube Research Tool. (1) Mở app trên máy này rồi bấm lại. (2) Trình duyệt hỏi quyền truy cập thiết bị trong mạng cục bộ → chọn Cho phép. Lỡ bấm Chặn: bấm biểu tượng cạnh địa chỉ trang → Cài đặt trang web → Truy cập mạng cục bộ → Cho phép, rồi tải lại trang.'); }
+    };
+    $('#dlslot').replaceChildren(dl,sb);
   }
 }
+const APP_URL='http://localhost:3030/api/import-keys';
 async function copy(t){
   try{ await navigator.clipboard.writeText(t); }
   catch{ const a=el('textarea'); a.value=t; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }
