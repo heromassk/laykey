@@ -248,7 +248,7 @@ async function newKey(pid,svc,label){
 async function makeKeys(pid){
   const have=await listKeys(pid), out={};
   for(const [svc,label] of [[GEM,'Gemini'],[YT,'YouTube']]){
-    const old=have.find(k=>k.mine&&k.targets.includes(svc));
+    const old=have.find(k=>k.mine&&k.targets.includes(svc))||have.find(k=>k.targets.includes(svc));
     out[label]=old?{key:await keyString(old.id),bound:old.bound,reused:true}:await newKey(pid,svc,label);
   }
   return out;
@@ -385,7 +385,7 @@ function showKeys(p,keys){
     cp.onclick=async()=>{ await copy(k.key); cp.textContent='Đã chép'; setTimeout(()=>cp.textContent='Sao chép',1500); };
     line.append(el('span','lbl',w==='Gemini'?'Gemini API':'YouTube Data v3'),v,eye,cp,tag); box.append(line);
   }
-  if(keys.Gemini.reused||keys.YouTube.reused) box.append(el('div','note','Dự án này đã có key do công cụ tạo trước đó, công cụ dùng lại, không tạo thêm.'));
+  if(keys.Gemini.reused||keys.YouTube.reused) box.append(el('div','note','Dự án này đã có sẵn key cho API đó, công cụ lấy lại key cũ và không tạo thêm.'));
   if(!keys.Gemini.bound) box.append(el('div','note','Key Gemini là key thường. Nếu Gemini báo lỗi, hãy tạo key trong aistudio.google.com.'));
   const dl=el('button',null,'Tải file key về máy'); dl.style.marginTop='12px';
   dl.onclick=()=>{
