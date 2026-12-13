@@ -63,6 +63,13 @@ footer{border-top:1px solid var(--line);background:var(--soft);color:var(--sub);
 .btns button{padding:4px 11px;font-size:13px}
 .extra{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--badbg);color:var(--bad);border:1px solid #f5c2bd;border-radius:8px;padding:10px 14px;margin:4px 0 8px;font-size:13px;font-weight:600}
 .extra span{flex:1;min-width:220px}
+.checkbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;padding:3px 10px;margin-bottom:10px;background:var(--soft)}
+.checkbar .muted{flex:1;min-width:200px}
+.fbtn{font-weight:600;cursor:pointer;border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:4px 11px;font-size:13px}.fbtn:hover{background:#f1f5f9}
+.checkbar button{padding:4px 11px;font-size:13px}
+.pastebox{display:none;gap:8px;margin-bottom:10px;align-items:flex-start}.pastebox.on{display:flex}
+.pastebox textarea{flex:1;font:13px Consolas,monospace;border:1px solid #cbd5e1;border-radius:6px;padding:6px 10px;resize:vertical}
+.checkres{display:none;font-size:13px;font-weight:600;color:var(--ok);margin:-4px 0 10px}.checkres.on{display:block}.checkres.bad{color:var(--bad)}
 #s2 .head{flex-wrap:nowrap}
 #s2 .head>div:first-child{flex:0 0 auto;min-width:0}
 #sum{white-space:nowrap}
@@ -137,6 +144,9 @@ footer{border-top:1px solid var(--line);background:var(--soft);color:var(--sub);
         <div class="row"><input id="newname" maxlength="30" placeholder="Tên dự án, ví dụ: Phan mem cua toi"><button class="main" id="b-create">Tạo và lấy key</button><button id="b-cancel">Hủy</button></div>
         <div class="note">Tên dùng chữ không dấu, số, khoảng trắng. Mỗi tài khoản có giới hạn số dự án, chỉ tạo khi cần dự án riêng.</div>
       </div>
+      <div class="checkbar"><b>Kiểm tra key đang dùng</b><span class="muted">Chọn file hoặc dán các key phần mềm đang dùng. File chỉ đọc trên máy bạn, không lưu.</span><label class="fbtn">Chọn file<input type="file" id="kfile" hidden></label><button id="b-paste">Dán key</button></div>
+      <div class="pastebox" id="pastebox"><textarea id="ktext" rows="3" placeholder="Dán key hoặc nguyên nội dung file (mỗi dòng một key cũng được)"></textarea><button class="main" id="b-check">Kiểm tra</button><button id="b-pcancel">Hủy</button></div>
+      <div class="checkres" id="checkres"></div>
       <div class="err" id="err2"></div>
       <div class="table" id="plist"></div>
     </section>
@@ -264,14 +274,7 @@ async function newKey(pid,svc,label){
 }
 async function delKey(id){ await wait(AK,await call('DELETE',AK+id)); }
 async function deleteProject(id){ await wait(CRM3,await call('DELETE',CRM3+'projects/'+id)); }
-async function usage(pid){ // số lượt gọi 7 ngày qua theo từng key (Cloud Monitoring)
-  const end=new Date(), start=new Date(end-7*864e5);
-  const q=new URLSearchParams({filter:'metric.type="serviceruntime.googleapis.com/api/request_count" AND resource.type="consumed_api"',
-    'interval.startTime':start.toISOString(),'interval.endTime':end.toISOString(),'aggregation.alignmentPeriod':'604800s',
-    'aggregation.perSeriesAligner':'ALIGN_SUM','aggregation.crossSeriesReducer':'REDUCE_SUM','aggregation.groupByFields':'resource.label.credential_id'});
-  const r=await call('GET',`https://monitoring.googleapis.com/v3/projects/${pid}/timeSeries?`+q);
-  return (r.timeSeries||[]).map(t=>({cred:t.resource?.labels?.credential_id||'',n:(t.points||[]).reduce((s,p)=>s+Number(p.value?.int64Value||0),0)})).filter(x=>x.n>0);
-}
+async function lookupKey(keyStr){ return call('GET',AK+'keys:lookupKey?keyString='+encodeURIComponent(keyStr)); } // trả về {parent,name}
 async function testKey(which,key){
   let last;
   for(let i=0;i<9;i++){ try{ await call('GET',TEST_URL[which],null,key); return {ok:true}; }
@@ -290,7 +293,7 @@ if(DEMO){
   signIn=async()=>{ await sleep(400); email='khachhang@gmail.com'; token='demo'; };
   listProjects=async()=>{ await sleep(500); return fake; };
   listKeys=async pid=>{ await sleep(200+Math.random()*500); return (store[pid]||[]).map(k=>({...k,uid:k.id})); };
-  usage=async pid=>{ await sleep(300); return (store[pid]||[]).slice(0,1).map(k=>({cred:'apikey:'+k.id,n:12})); };
+  lookupKey=async k=>{ await sleep(200); const id=k.replace('DEMO-','').toLowerCase(); if(!Object.values(store).flat().some(x=>x.id===id)) throw new ApiErr(404,'not found'); return {name:id}; };
   createProject=async name=>{ await sleep(1200); const p={id:'laykey-demo'+fake.length,name:name||'API Key',created:'2026-12-13'}; fake.unshift(p); return p; };
   enable=async()=>sleep(600);
   keyString=async id=>'DEMO-'+id.toUpperCase();
@@ -337,57 +340,78 @@ function pickKeys(g){
 }
 const best=g=>g.members.slice().sort((a,b)=>(b.n??0)-(a.n??0))[0].p;
 
+let rowsAll=[], inUse=null; // inUse: tập id key có trong file key đang dùng (null = chưa kiểm)
+function renderRow(r){
+  const {g,tags,btns}=r;
+  const all=g.members.flatMap(m=>m.ks).filter(k=>k.targets.includes(GEM)||k.targets.includes(YT)); // chỉ tính key Gemini, YouTube
+  const pk=pickKeys(g), bad=g.members.find(m=>m.err);
+  tags.replaceChildren();
+  if(!all.length&&!bad) tags.append(el('span','tag no','Chưa có key'));
+  for(const w of LABELS){ if(!pk[w].main) continue; // ● nhãn đậm = có trong file đang dùng, viền mờ = không có trong file
+    const ks=all.filter(k=>k.targets.includes(SVC[w])), on=!!inUse&&ks.some(k=>inUse.has(k.id));
+    const t=el('span','tag '+(w==='Gemini'?'ok':'yt')+(inUse&&!on?' off':''),(on?'● ':'')+w);
+    if(inUse) t.title=on?'Đang dùng: key có trong file bạn đã kiểm tra':'Không có trong file key đang dùng';
+    tags.append(t); }
+  if(pk.Gemini.extra.length||pk.YouTube.extra.length){ const t=el('span','tag bad','Thừa key'); t.title='Mỗi dự án chỉ được 1 key mỗi loại. Bấm Xem key để xóa key thừa.'; tags.append(t); }
+  if(bad){ const t=el('span','tag','Không đọc được'); t.title=bad.err; tags.append(t); }
+  r.total=all.length; r.used=inUse?all.filter(k=>inUse.has(k.id)).length:0;
+  r.has=!!(pk.Gemini.main||pk.YouTube.main);
+  btns.replaceChildren();
+  if(r.has){
+    const v=el('button','view','Xem key'), rb=el('button','rot','Đổi key mới');
+    v.onclick=()=>run(g,'view');
+    rb.onclick=()=>{ if(confirm(`Đổi key mới cho dự án "${g.name}"?\n\nKey Gemini và YouTube hiện có sẽ NGỪNG hoạt động ngay ở mọi phần mềm đang dùng. Sau khi đổi, bạn phải dán key mới vào các phần mềm đó.`)) run(g,'rotate'); };
+    btns.append(v,rb);
+  }else{ const b=el('button','main','Lấy key'); b.onclick=()=>run(g,'get'); btns.append(b); }
+  if(!g.members.some(m=>m.p.number===OWN)){ const x=el('button','del','Xóa dự án'); x.onclick=()=>removeGroup(g); btns.append(x); }
+}
+function updateSum(){
+  const done=rowsAll.filter(r=>r.total!=null), total=done.reduce((s,r)=>s+r.total,0), used=done.reduce((s,r)=>s+r.used,0);
+  $('#sum').textContent=`${rowsAll.length} dự án · ${total} key`+(inUse?` · ● ${used} đang dùng`:'')+(done.length<rowsAll.length?' (đang đếm…)':'');
+}
 async function loadProjects(){
-  showErr('#err2'); const list=$('#plist');
+  showErr('#err2'); const list=$('#plist'); rowsAll=[];
   list.replaceChildren(Object.assign(el('div','loading'),{innerHTML:'<span class="spin"></span>Đang đọc danh sách dự án…'}));
   try{ projects=await listProjects(); }catch(e){ list.replaceChildren(); showErr('#err2',friendly(e)); return; }
   list.replaceChildren();
   if(!projects.length){ list.append(el('div','loading','Tài khoản chưa có dự án nào. Bấm "Tạo dự án mới" ở trên.')); $('#sum').textContent='0 dự án'; return; }
   const groups=new Map();
   projects.forEach(p=>{ const k=p.name.trim().toLowerCase(); if(!groups.has(k)) groups.set(k,{name:p.name,members:[]}); groups.get(k).members.push({p,n:-1,ks:[]}); });
-  const gl=[...groups.values()];
-  let total=0, done=0, usedTotal=0, usageErr=null;
-  const sum=()=>$('#sum').textContent=`${gl.length} dự án · ${total} key · ● ${usedTotal} đang dùng`+(done<gl.length?' (đang đếm…)':'');
-  sum();
-  const rows=gl.map(g=>{
+  rowsAll=[...groups.values()].map(g=>{
     const row=el('div','item'), info=el('div','pname'), tags=el('div','tags'), btns=el('div','btns');
     info.textContent=g.name; info.title=g.members.map(m=>m.p.id).join('\n');
     tags.append(el('span','tag','Đang đếm…'));
-    row.append(info,tags,btns); list.append(row); return {g,tags,btns,row,has:false};
+    row.append(info,tags,btns); list.append(row); return {g,tags,btns,row,has:false,total:null,used:0};
   });
-  let idx=0;
-  const worker=async()=>{ while(idx<rows.length){ const r=rows[idx++], {g,tags,btns}=r;
-    await refresh(g);
-    for(const m of g.members){ // đánh dấu key có lượt gọi 7 ngày qua
-      const ks=m.ks.filter(k=>k.targets.includes(GEM)||k.targets.includes(YT)); if(!ks.length) continue;
-      try{ const u=await usage(m.p.id); ks.forEach(k=>k.used=!!k.uid&&u.some(x=>x.cred.includes(k.uid))); }
-      catch(e){ usageErr=usageErr||(`dự án ${m.p.id}: ${e.message}`); }
-    }
-    const all=g.members.flatMap(m=>m.ks).filter(k=>k.targets.includes(GEM)||k.targets.includes(YT)); total+=all.length; // chỉ đếm key Gemini, YouTube
-    const used=all.filter(k=>k.used); usedTotal+=used.length;
-    const pk=pickKeys(g), bad=g.members.find(m=>m.err);
-    tags.replaceChildren();
-    if(!all.length&&!bad) tags.append(el('span','tag no','Chưa có key'));
-    for(const w of LABELS){ if(!pk[w].main) continue; // ● nhãn đậm = đang dùng, nhãn viền mờ = có key nhưng 7 ngày không dùng
-      const ks=all.filter(k=>k.targets.includes(SVC[w])), on=ks.some(k=>k.used), known=ks.some(k=>k.used!==undefined);
-      const t=el('span','tag '+(w==='Gemini'?'ok':'yt')+(known&&!on?' off':''),(on?'● ':'')+w);
-      t.title=!known?'Chưa đọc được lượt dùng':on?'Đang dùng: có lượt gọi trong 7 ngày qua':'Không dùng: không có lượt gọi trong 7 ngày qua';
-      tags.append(t); }
-    if(pk.Gemini.extra.length||pk.YouTube.extra.length){ const t=el('span','tag bad','Thừa key'); t.title='Mỗi dự án chỉ được 1 key mỗi loại. Bấm Xem key để xóa key thừa.'; tags.append(t); }
-    if(bad){ const t=el('span','tag','Không đọc được'); t.title=bad.err; tags.append(t); }
-    r.has=!!(pk.Gemini.main||pk.YouTube.main);
-    if(r.has){
-      const v=el('button','view','Xem key'), r=el('button','rot','Đổi key mới');
-      v.onclick=()=>run(g,'view');
-      r.onclick=()=>{ if(confirm(`Đổi key mới cho dự án "${g.name}"?\n\nKey Gemini và YouTube hiện có sẽ NGỪNG hoạt động ngay ở mọi phần mềm đang dùng. Sau khi đổi, bạn phải dán key mới vào các phần mềm đó.`)) run(g,'rotate'); };
-      btns.append(v,r);
-    }else{ const b=el('button','main','Lấy key'); b.onclick=()=>run(g,'get'); btns.append(b); }
-    if(!g.members.some(m=>m.p.number===OWN)){ const x=el('button','del','Xóa dự án'); x.onclick=()=>removeGroup(g); btns.append(x); }
-    done++; sum(); } };
+  updateSum();
+  const rows=rowsAll; let idx=0;
+  const worker=async()=>{ while(idx<rows.length){ const r=rows[idx++]; await refresh(r.g); renderRow(r); updateSum(); } };
   await Promise.all([worker(),worker(),worker(),worker()]);
-  rows.sort((a,b)=>b.has-a.has).forEach(r=>list.append(r.row));
-  if(usageErr) showErr('#err2','Chưa đọc được số key đang dùng: '+usageErr); // có key lên đầu, chưa có key xuống cuối
+  rows.sort((a,b)=>b.has-a.has).forEach(r=>list.append(r.row)); // có key lên đầu, chưa có key xuống cuối
 }
+
+/* Kiểm tra key đang dùng từ file / danh sách dán vào (chỉ đọc trên máy, chỉ gửi key cho Google tra) */
+const KEY_RE=DEMO?/DEMO-[A-Z0-9]+/g:/AIza[0-9A-Za-z_\-]{35}/g;
+async function checkKeys(text){
+  const found=[...new Set(text.match(KEY_RE)||[])];
+  const res=$('#checkres');
+  if(!found.length){ res.className='checkres on bad'; res.textContent='Không tìm thấy key Google nào (dạng AIza…) trong nội dung này.'; return; }
+  res.className='checkres on'; res.textContent=`Đang tra ${found.length} key…`;
+  const ids=new Set(), other=[]; let err=null;
+  for(const k of found){
+    try{ const r=await lookupKey(k); ids.add(r.name); }
+    catch(e){ if([400,403,404].includes(e.status)) other.push(k); else { err=friendly(e); break; } }
+  }
+  if(err){ res.className='checkres on bad'; res.textContent='Chưa tra được: '+err; return; }
+  inUse=ids; rowsAll.forEach(r=>{ if(r.total!=null) renderRow(r); }); updateSum();
+  const mine=rowsAll.reduce((s,r)=>s+r.used,0);
+  res.textContent=`File có ${found.length} key: ${mine} key thuộc tài khoản này (đánh dấu ●)`
+    +(other.length?`, ${other.length} key không thuộc tài khoản này hoặc đã bị xóa (${other.map(k=>'…'+k.slice(-4)).join(', ')})`:'')+'.';
+}
+$('#kfile').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; if(f.size>2e6){ showErr('#err2','File quá lớn (trên 2 MB).'); return; } checkKeys(await f.text()); };
+$('#b-paste').onclick=()=>{ $('#pastebox').classList.add('on'); $('#ktext').focus(); };
+$('#b-pcancel').onclick=()=>{ $('#pastebox').classList.remove('on'); $('#ktext').value=''; };
+$('#b-check').onclick=()=>{ const t=$('#ktext').value; $('#ktext').value=''; $('#pastebox').classList.remove('on'); checkKeys(t); };
 async function removeGroup(g){
   if(busy) return;
   const ids=g.members.map(m=>m.p.id);
