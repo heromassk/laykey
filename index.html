@@ -144,7 +144,7 @@ footer{border-top:1px solid var(--line);background:var(--soft);color:var(--sub);
         <div class="row"><input id="newname" maxlength="30" placeholder="Tên dự án, ví dụ: Phan mem cua toi"><button class="main" id="b-create">Tạo và lấy key</button><button id="b-cancel">Hủy</button></div>
         <div class="note">Tên dùng chữ không dấu, số, khoảng trắng. Mỗi tài khoản có giới hạn số dự án, chỉ tạo khi cần dự án riêng.</div>
       </div>
-      <div class="checkbar"><b>Kiểm tra key đang dùng</b><span class="muted">Chọn file hoặc dán các key phần mềm đang dùng. File chỉ đọc trên máy bạn, không lưu.</span><label class="fbtn">Chọn file<input type="file" id="kfile" hidden></label><button id="b-paste">Dán key</button></div>
+      <div class="checkbar"><b>Kiểm tra key đang dùng</b><span class="muted">Chọn file hoặc dán các key phần mềm đang dùng. File chỉ đọc trên máy bạn, không lưu.</span><label class="fbtn">Chọn file<input type="file" id="kfile" hidden></label><button id="b-paste">Dán key</button><button id="b-unmark" hidden>Bỏ đánh dấu</button></div>
       <div class="pastebox" id="pastebox"><textarea id="ktext" rows="3" placeholder="Dán key hoặc nguyên nội dung file (mỗi dòng một key cũng được)"></textarea><button class="main" id="b-check">Kiểm tra</button><button id="b-pcancel">Hủy</button></div>
       <div class="checkres" id="checkres"></div>
       <div class="err" id="err2"></div>
@@ -160,7 +160,7 @@ footer{border-top:1px solid var(--line);background:var(--soft);color:var(--sub);
       <div class="actions"><div class="left"><button id="b-back3">Về danh sách dự án</button><span id="dlslot"></span></div><button class="main" id="b-retry" hidden>Thử lại</button></div>
     </section>
   </main>
-  <footer><svg><use href="#i-lock"/></svg>Trang không lưu key, không lưu tài khoản, không gửi dữ liệu cho bên thứ ba. <a href="privacy.html">Chính sách quyền riêng tư</a></footer>
+  <footer><svg><use href="#i-lock"/></svg>Trang không lưu key, không gửi dữ liệu cho bên thứ ba. Chỉ ghi nhớ trên máy bạn key nào đã đánh dấu đang dùng (không ghi chuỗi key). <a href="privacy.html">Chính sách quyền riêng tư</a></footer>
 </div>
 
 <script>
@@ -371,6 +371,8 @@ function updateSum(){
 }
 async function loadProjects(){
   showErr('#err2'); const list=$('#plist'); rowsAll=[];
+  if(!inUse){ const s=loadMarks(); if(s){ inUse=new Set(s.ids); const res=$('#checkres'); res.className='checkres on';
+    res.textContent=`Đang hiện đánh dấu "đang dùng" từ lần kiểm ${new Date(s.at).toLocaleString('vi-VN')}. Kiểm lại bằng file mới, hoặc bấm Bỏ đánh dấu.`; $('#b-unmark').hidden=false; } }
   list.replaceChildren(Object.assign(el('div','loading'),{innerHTML:'<span class="spin"></span>Đang đọc danh sách dự án…'}));
   try{ projects=await listProjects(); }catch(e){ list.replaceChildren(); showErr('#err2',friendly(e)); return; }
   list.replaceChildren();
@@ -391,6 +393,11 @@ async function loadProjects(){
 }
 
 /* Kiểm tra key đang dùng từ file / danh sách dán vào (chỉ đọc trên máy, chỉ gửi key cho Google tra) */
+// Ghi nhớ đánh dấu trên máy này: chỉ lưu MÃ NHẬN DẠNG key (không phải chuỗi key), riêng từng Gmail
+const MARK=()=>'laykey.inuse.'+email;
+function saveMarks(){ try{ localStorage.setItem(MARK(),JSON.stringify({ids:[...inUse],at:Date.now()})); }catch{} }
+function loadMarks(){ try{ return JSON.parse(localStorage.getItem(MARK())||'null'); }catch{ return null; } }
+function clearMarks(){ try{ localStorage.removeItem(MARK()); }catch{} inUse=null; rowsAll.forEach(r=>{ if(r.total!=null) renderRow(r); }); updateSum(); $('#checkres').className='checkres'; $('#b-unmark').hidden=true; }
 const KEY_RE=DEMO?/DEMO-[A-Z0-9]+/g:/AIza[0-9A-Za-z_\-]{35}/g;
 async function checkKeys(text){
   const found=[...new Set(text.match(KEY_RE)||[])];
@@ -403,12 +410,13 @@ async function checkKeys(text){
     catch(e){ if([400,403,404].includes(e.status)) other.push(k); else { err=friendly(e); break; } }
   }
   if(err){ res.className='checkres on bad'; res.textContent='Chưa tra được: '+err; return; }
-  inUse=ids; rowsAll.forEach(r=>{ if(r.total!=null) renderRow(r); }); updateSum();
+  inUse=ids; saveMarks(); $('#b-unmark').hidden=false; rowsAll.forEach(r=>{ if(r.total!=null) renderRow(r); }); updateSum();
   const mine=rowsAll.reduce((s,r)=>s+r.used,0);
   res.textContent=`File có ${found.length} key: ${mine} key thuộc tài khoản này (đánh dấu ●)`
-    +(other.length?`, ${other.length} key không thuộc tài khoản này hoặc đã bị xóa (${other.map(k=>'…'+k.slice(-4)).join(', ')})`:'')+'.';
+    +(other.length?`, ${other.length} key không thuộc tài khoản này hoặc đã bị xóa (${other.map(k=>'…'+k.slice(-4)).join(', ')})`:'')+'. Đã ghi nhớ đánh dấu trên máy này.';
 }
 $('#kfile').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; if(f.size>2e6){ showErr('#err2','File quá lớn (trên 2 MB).'); return; } checkKeys(await f.text()); };
+$('#b-unmark').onclick=clearMarks;
 $('#b-paste').onclick=()=>{ $('#pastebox').classList.add('on'); $('#ktext').focus(); };
 $('#b-pcancel').onclick=()=>{ $('#pastebox').classList.remove('on'); $('#ktext').value=''; };
 $('#b-check').onclick=()=>{ const t=$('#ktext').value; $('#ktext').value=''; $('#pastebox').classList.remove('on'); checkKeys(t); };
