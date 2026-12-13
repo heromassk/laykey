@@ -413,8 +413,7 @@ async function checkKeys(text){
   if(err){ res.className='checkres on bad'; res.textContent='Chưa tra được: '+err; return; }
   inUse=ids; saveMarks(); $('#b-unmark').hidden=false; rowsAll.forEach(r=>{ if(r.total!=null) renderRow(r); }); updateSum();
   const mine=rowsAll.reduce((s,r)=>s+r.used,0);
-  res.textContent=`File có ${found.length} key: ${mine} key thuộc tài khoản này (đánh dấu ●)`
-    +(other.length?`, ${other.length} key không thuộc tài khoản này hoặc đã bị xóa (${other.map(k=>'…'+k.slice(-4)).join(', ')})`:'')+'. Đã ghi nhớ đánh dấu trên máy này.';
+  res.textContent=mine?`Có ${mine} key đang dùng, đã đánh dấu ●.`:'Không có key nào của tài khoản này trong file.';
 }
 $('#kfile').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; if(f.size>2e6){ showErr('#err2','File quá lớn (trên 2 MB).'); return; } checkKeys(await f.text()); };
 $('#b-unmark').onclick=clearMarks;
