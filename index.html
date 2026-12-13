@@ -69,7 +69,7 @@ footer{border-top:1px solid var(--line);background:var(--soft);color:var(--sub);
 .head>.warn{flex:1 1 auto;min-width:0;border:1px solid #f5c2bd;background:var(--badbg);color:var(--bad);border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;line-height:1.4}
 .tags{display:flex;gap:6px;flex-wrap:wrap}
 .tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:4px;background:#eef2f7;color:#475569}
-.tag.ok{background:#15803d;color:#fff}.tag.yt{background:#2563eb;color:#fff}.tag.no{background:#fbbf24;color:#422006}.tag.bad{background:#dc2626;color:#fff}.tag.sok{background:var(--okbg);color:var(--ok)}.tag.sbad{background:var(--badbg);color:var(--bad)}
+.tag.ok{background:#15803d;color:#fff}.tag.yt{background:#2563eb;color:#fff}.tag.no{background:#fbbf24;color:#422006}.tag.bad{background:#dc2626;color:#fff}.tag.ok.off{background:#fff;color:#15803d;box-shadow:inset 0 0 0 1px #a7d7b5}.tag.yt.off{background:#fff;color:#2563eb;box-shadow:inset 0 0 0 1px #b3c9f7}.tag.sok{background:var(--okbg);color:var(--ok)}.tag.sbad{background:var(--badbg);color:var(--bad)}
 .newform{display:none;border:1px dashed #94a3b8;border-radius:8px;padding:16px;margin-bottom:14px}
 .newform.on{display:block}
 .newform .row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 6px}
@@ -347,7 +347,7 @@ async function loadProjects(){
   projects.forEach(p=>{ const k=p.name.trim().toLowerCase(); if(!groups.has(k)) groups.set(k,{name:p.name,members:[]}); groups.get(k).members.push({p,n:-1,ks:[]}); });
   const gl=[...groups.values()];
   let total=0, done=0, usedTotal=0, usageErr=null;
-  const sum=()=>$('#sum').textContent=`${gl.length} dự án · ${total} key · ${usedTotal} đang dùng`+(done<gl.length?' (đang đếm…)':'');
+  const sum=()=>$('#sum').textContent=`${gl.length} dự án · ${total} key · ● ${usedTotal} đang dùng`+(done<gl.length?' (đang đếm…)':'');
   sum();
   const rows=gl.map(g=>{
     const row=el('div','item'), info=el('div','pname'), tags=el('div','tags'), btns=el('div','btns');
@@ -368,9 +368,11 @@ async function loadProjects(){
     const pk=pickKeys(g), bad=g.members.find(m=>m.err);
     tags.replaceChildren();
     if(!all.length&&!bad) tags.append(el('span','tag no','Chưa có key'));
-    if(pk.Gemini.main) tags.append(el('span','tag ok','Gemini'));
-    if(pk.YouTube.main) tags.append(el('span','tag yt','YouTube'));
-    if(used.length) tags.append(el('span','tag sok','Đang dùng: '+LABELS.filter(w=>used.some(k=>k.targets.includes(SVC[w]))).join(', ')));
+    for(const w of LABELS){ if(!pk[w].main) continue; // ● nhãn đậm = đang dùng, nhãn viền mờ = có key nhưng 7 ngày không dùng
+      const ks=all.filter(k=>k.targets.includes(SVC[w])), on=ks.some(k=>k.used), known=ks.some(k=>k.used!==undefined);
+      const t=el('span','tag '+(w==='Gemini'?'ok':'yt')+(known&&!on?' off':''),(on?'● ':'')+w);
+      t.title=!known?'Chưa đọc được lượt dùng':on?'Đang dùng: có lượt gọi trong 7 ngày qua':'Không dùng: không có lượt gọi trong 7 ngày qua';
+      tags.append(t); }
     if(pk.Gemini.extra.length||pk.YouTube.extra.length){ const t=el('span','tag bad','Thừa key'); t.title='Mỗi dự án chỉ được 1 key mỗi loại. Bấm Xem key để xóa key thừa.'; tags.append(t); }
     if(bad){ const t=el('span','tag','Không đọc được'); t.title=bad.err; tags.append(t); }
     r.has=!!(pk.Gemini.main||pk.YouTube.main);
