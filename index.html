@@ -198,6 +198,7 @@ function friendly(e){
   if(low.includes('terms of service')||e.reason?.toLowerCase().includes('tos')) return 'Tài khoản chưa đồng ý điều khoản Google Cloud. Mở console.cloud.google.com, tích đồng ý điều khoản, rồi bấm Thử lại.';
   if(low.includes('quota')&&low.includes('project')) return 'Tài khoản đã hết lượt tạo dự án. Hãy chọn một dự án có sẵn, hoặc xóa bớt dự án không dùng (dự án đã xóa vẫn chiếm chỗ khoảng 30 ngày).';
   if(low.includes('billing')) return 'Google yêu cầu bật thanh toán cho dự án này. Hãy chọn dự án khác.';
+  if(e.reason==='SERVICE_DISABLED'||/has not been used in project|is disabled/.test(m)) return 'Công cụ chưa được cấu hình xong ở phía chủ ứng dụng (chưa bật một dịch vụ Google). Hãy báo cho người gửi link cho bạn. Chi tiết: '+m;
   if(e.status===403) return 'Tài khoản không có quyền làm việc này. Nếu là tài khoản công ty hoặc trường học, quản trị viên có thể đã chặn; hãy dùng Gmail cá nhân. (Chi tiết: '+m+')';
   return m;
 }
