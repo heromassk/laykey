@@ -113,7 +113,7 @@ footer{border-top:1px solid var(--line);background:var(--soft);color:var(--sub);
     <section class="step" id="s2">
       <div class="head">
         <div><h1>Chọn dự án</h1><div class="muted" id="sum">Đang đọc danh sách…</div></div>
-        <div class="warn">Nếu lập quá nhiều dự án và tạo nhiều key có thể bị khóa tài khoản.</div><button id="b-new">Tạo dự án mới</button>
+        <div class="warn">Mỗi dự án chỉ nên có 1 key mỗi loại (1 Gemini, 1 YouTube). Lập quá nhiều dự án hoặc key có thể bị khóa tài khoản.<br>Khuyến nghị: tối đa 5 dự án.</div><button id="b-new">Tạo dự án mới</button>
       </div>
       <div class="newform" id="newform">
         <b>Tạo dự án mới</b>
@@ -304,7 +304,7 @@ async function loadProjects(){
   projects.forEach(p=>{ const k=p.name.trim().toLowerCase(); if(!groups.has(k)) groups.set(k,{name:p.name,members:[]}); groups.get(k).members.push({p,n:-1,ks:[]}); });
   const gl=[...groups.values()];
   let total=0, done=0;
-  const sum=()=>$('#sum').textContent=`${gl.length} dự án · ${total} key`+(done<gl.length?' (đang đếm…)':'');
+  const sum=()=>$('#sum').textContent=`${gl.length} dự án · ${total} key`+(gl.length>5?' · vượt mức khuyến nghị (5)':'')+(done<gl.length?' (đang đếm…)':'');
   sum();
   const rows=gl.map(g=>{
     const row=el('div','item'), info=el('div','pname'), tags=el('div','tags'), btn=el('button','main','Lấy key');
