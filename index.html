@@ -412,6 +412,13 @@ const MARK=()=>'laykey.inuse.'+email;
 function saveMarks(){ try{ localStorage.setItem(MARK(),JSON.stringify({ids:[...inUse],at:Date.now()})); }catch{} }
 function loadMarks(){ try{ return JSON.parse(localStorage.getItem(MARK())||'null'); }catch{ return null; } }
 function clearMarks(){ try{ localStorage.removeItem(MARK()); }catch{} inUse=null; rowsAll.forEach(r=>{ if(r.total!=null) renderRow(r); }); updateSum(); $('#checkres').className='checkres'; $('#b-unmark').hidden=true; }
+// Thêm dấu ● cho key (add) / chuyển dấu từ key cũ sang key mới khi Đổi key (swap: [cũ, mới])
+function markUse(add,swap){
+  if(swap){ if(!inUse||!inUse.has(swap[0])) return; inUse.delete(swap[0]); add=[swap[1]]; }
+  if(!add?.length) return;
+  inUse=inUse||new Set(); add.forEach(id=>inUse.add(id)); saveMarks(); $('#b-unmark').hidden=false;
+  rowsAll.forEach(r=>{ if(r.total!=null) renderRow(r); }); updateSum();
+}
 const KEY_RE=DEMO?/DEMO-[A-Z0-9]+/g:/AIza[0-9A-Za-z_\-]{35}/g;
 async function checkKeys(text){
   const found=[...new Set(text.match(KEY_RE)||[])];
@@ -489,7 +496,7 @@ async function run(g,mode,isNew){
       for(const w of LABELS){
         const k=pk[w].main;
         if(!k){ const nk=await newKey(target,SVC[w],w); keys[w]={pid:target,...nk,made:true}; }
-        else if(mode==='rotate'){ const nk=await newKey(k.pid,SVC[w],w); await delKey(k.id); keys[w]={pid:k.pid,...nk,made:true}; }
+        else if(mode==='rotate'){ const nk=await newKey(k.pid,SVC[w],w); await delKey(k.id); markUse(null,[k.id,nk.id]); keys[w]={pid:k.pid,...nk,made:true}; }
         else keys[w]={pid:k.pid,id:k.id,bound:k.bound,key:await keyString(k.id)};
       }
       projects=[]; setSt(stage,'ok');
@@ -531,6 +538,7 @@ function showKeys(g,keys){
       lock(true); showErr('#err3'); rot.textContent='Đang đổi…';
       try{
         const nk=await newKey(k.pid,SVC[w],w); await delKey(k.id); // tạo key mới trước, rồi mới xóa key cũ
+        markUse(null,[k.id,nk.id]); // key cũ đang dùng → key mới thay chỗ, giữ dấu ●
         keys[w]={pid:k.pid,...nk,made:true,st:null}; projects=[]; lock(false); showKeys(g,keys);
         const r=await testKey(w,keys[w].key); keys[w].st=r; setTag(w,r);
         if(!r.ok) showErr('#err3','Key mới chưa chạy được. Đợi 2–3 phút rồi bấm Thử lại. Chi tiết: '+r.msg);
@@ -570,6 +578,7 @@ function showKeys(g,keys){
         const n=Object.values(r).filter(v=>v==='added'||v==='replaced'||v==='exists').length, bad=Object.values(r).filter(v=>v==='invalid').length;
         if(bad||!n) throw new Error('bad');
         sb.textContent=`Đã gửi ${n} key vào app`; // trùng thì app ghi đè, không cần báo riêng
+        markUse(have.map(w=>keys[w].id)); // key đã vào app = đang dùng → đánh dấu ● (lưu riêng theo Gmail)
       }catch{ sb.disabled=false; showErr('#err3','Chưa gửi được vào YouTube Research Tool. (1) Mở app trên máy này rồi bấm lại. (2) Trình duyệt hỏi quyền truy cập thiết bị trong mạng cục bộ → chọn Cho phép. Lỡ bấm Chặn: bấm biểu tượng cạnh địa chỉ trang → Cài đặt trang web → Truy cập mạng cục bộ → Cho phép, rồi tải lại trang.'); }
     };
     $('#dlslot').replaceChildren(dl,sb);
