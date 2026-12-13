@@ -230,7 +230,7 @@ async function enable(pid){
     catch(e){ if(i===3||![403,404].includes(e.status)) throw e; await sleep(6000); } }
 }
 const keyString=async name=>(await call('GET',AK+name+'/keyString')).keyString;
-async function createKey(pid,body){ const r=await wait(AK,await call('POST',`${AK}projects/${pid}/locations/global/keys`,body)); return r.keyString||keyString(r.name); }
+async function createKey(pid,body){ const r=await wait(AK,await call('POST',`${AK}projects/${pid}/locations/global/keys`,body)); return {id:r.name,key:r.keyString||await keyString(r.name)}; }
 async function ensureSa(pid){
   try{ await call('POST',`${IAM}projects/${pid}/serviceAccounts`,{accountId:SA_ID,serviceAccount:{displayName:'LayKey Gemini'}}); }
   catch(e){ if(e.status!==409) throw e; }
@@ -240,18 +240,23 @@ async function newKey(pid,svc,label){
   const body={displayName:`${TAG} ${label}`,restrictions:{apiTargets:[{service:svc}]}};
   if(svc===GEM){ // ưu tiên key gắn tài khoản dịch vụ (kiểu Google yêu cầu từ 2026)
     try{ const sa=await ensureSa(pid);
-      for(let i=0;;i++){ try{ return {key:await createKey(pid,{...body,serviceAccountEmail:sa}),bound:true,reused:false}; }
+      for(let i=0;;i++){ try{ return {...await createKey(pid,{...body,serviceAccountEmail:sa}),bound:true,reused:false}; }
         catch(e){ if(i===3) throw e; await sleep(5000); } } }catch{}
   }
-  return {key:await createKey(pid,body),bound:false,reused:false};
+  return {...await createKey(pid,body),bound:false,reused:false};
 }
 async function makeKeys(pid){
   const have=await listKeys(pid), out={};
   for(const [svc,label] of [[GEM,'Gemini'],[YT,'YouTube']]){
     const old=have.find(k=>k.mine&&k.targets.includes(svc))||have.find(k=>k.targets.includes(svc));
-    out[label]=old?{key:await keyString(old.id),bound:old.bound,reused:true}:await newKey(pid,svc,label);
+    out[label]=old?{id:old.id,key:await keyString(old.id),bound:old.bound,reused:true}:await newKey(pid,svc,label);
   }
   return out;
+}
+async function rotateKey(pid,label,oldId){
+  const nk=await newKey(pid,label==='Gemini'?GEM:YT,label); // tạo key mới trước
+  if(oldId) await wait(AK,await call('DELETE',AK+oldId));    // tạo được rồi mới xóa key cũ
+  return nk;
 }
 async function testKey(which,key){
   let last;
@@ -268,7 +273,8 @@ if(DEMO){
   listKeys=async pid=>{ await sleep(300+Math.random()*900); return pid.startsWith('my-project')?[{id:'x',name:'LayKey Gemini',targets:[GEM],bound:true,mine:true},{id:'y',name:'Old key',targets:[],bound:false,mine:false}]:[]; };
   createProject=async name=>{ await sleep(2000); const p={id:'laykey-demo01',name:name||'API Key',created:'2026-12-13'}; fake.unshift(p); return p; };
   enable=async()=>sleep(1500);
-  makeKeys=async()=>{ await sleep(1500); return {Gemini:{key:'DEMO-KHONG-PHAI-KEY-THAT-1',bound:true,reused:false},YouTube:{key:'DEMO-KHONG-PHAI-KEY-THAT-2',bound:true,reused:false}}; };
+  makeKeys=async()=>{ await sleep(1500); return {Gemini:{id:'x',key:'DEMO-KHONG-PHAI-KEY-THAT-1',bound:true,reused:false},YouTube:{id:'y',key:'DEMO-KHONG-PHAI-KEY-THAT-2',bound:true,reused:false}}; };
+  rotateKey=async(pid,label)=>{ await sleep(1500); return {id:'z',key:'DEMO-KEY-MOI-'+label.toUpperCase(),bound:true,reused:false}; };
   testKey=async()=>{ await sleep(1500); return {ok:true}; };
 }
 
@@ -366,7 +372,7 @@ async function run(p,isNew){
     showKeys(p,keys);
     stage='test'; setSt(stage,'run');
     const names=['Gemini','YouTube'], res=await Promise.all(names.map(w=>testKey(w,keys[w].key)));
-    names.forEach((w,i)=>{ const t=$('#tag-'+w); t.className='tag '+(res[i].ok?'ok':'bad'); t.textContent=res[i].ok?'Chạy được':'Chưa chạy'; t.title=res[i].msg||''; });
+    names.forEach((w,i)=>{ keys[w].st=res[i]; setTag(w,res[i]); });
     const allOk=res.every(r=>r.ok); setSt(stage,allOk?'ok':'fail');
     $('#t3').textContent=allOk?'Key đã sẵn sàng':'Key đã tạo, nhưng chưa chạy được';
     if(!allOk) showErr('#err3','Key mới đôi khi cần vài phút mới chạy. Đợi 2–3 phút rồi bấm Thử lại (key đã tạo được dùng lại, không tạo thêm). Chi tiết: '+res.filter(r=>!r.ok).map(r=>r.msg).join(' | '));
@@ -376,14 +382,29 @@ async function run(p,isNew){
     showErr('#err3',friendly(e)); lock(false); $('#b-retry').hidden=false;
   }
 }
+function setTag(w,r){
+  const t=$('#tag-'+w); if(!t) return;
+  if(!r){ t.className='tag'; t.textContent='Đang kiểm tra…'; t.title=''; return; }
+  t.className='tag '+(r.ok?'ok':'bad'); t.textContent=r.ok?'Chạy được':'Chưa chạy'; t.title=r.msg||'';
+}
 function showKeys(p,keys){
   const box=$('#keys'); box.replaceChildren();
   for(const w of ['Gemini','YouTube']){
-    const k=keys[w], line=el('div','kline'), v=el('span','key','•'.repeat(28)), eye=el('button',null,'Hiện'), cp=el('button',null,'Sao chép'), tag=el('span','tag','Đang kiểm tra…');
+    const k=keys[w], line=el('div','kline'), v=el('span','key','•'.repeat(28)), eye=el('button',null,'Hiện'), cp=el('button',null,'Sao chép'), rot=el('button',null,'Đổi key mới'), tag=el('span','tag','Đang kiểm tra…');
+    rot.onclick=async()=>{
+      if(busy) return;
+      if(!confirm(`Xóa key ${w} hiện tại và tạo key mới?\n\nKey cũ sẽ NGỪNG hoạt động ngay ở mọi phần mềm đang dùng nó. Sau khi đổi, bạn phải dán key mới vào các phần mềm đó.`)) return;
+      lock(true); showErr('#err3'); rot.textContent='Đang đổi…';
+      try{
+        keys[w]=await rotateKey(p.id,w,k.id); keys[w].st=null; lock(false); showKeys(p,keys);
+        const r=await testKey(w,keys[w].key); keys[w].st=r; setTag(w,r);
+        if(!r.ok) showErr('#err3','Key mới chưa chạy được. Đợi 2–3 phút rồi bấm Thử lại. Chi tiết: '+r.msg);
+      }catch(e){ lock(false); rot.textContent='Đổi key mới'; showErr('#err3',friendly(e)); }
+    };
     tag.id='tag-'+w;
     eye.onclick=()=>{const s=eye.textContent==='Hiện'; v.textContent=s?k.key:'•'.repeat(28); eye.textContent=s?'Ẩn':'Hiện';};
     cp.onclick=async()=>{ await copy(k.key); cp.textContent='Đã chép'; setTimeout(()=>cp.textContent='Sao chép',1500); };
-    line.append(el('span','lbl',w==='Gemini'?'Gemini API':'YouTube Data v3'),v,eye,cp,tag); box.append(line);
+    line.append(el('span','lbl',w==='Gemini'?'Gemini API':'YouTube Data v3'),v,eye,cp,rot,tag); box.append(line); setTag(w,k.st);
   }
   if(keys.Gemini.reused||keys.YouTube.reused) box.append(el('div','note','Dự án này đã có sẵn key cho API đó, công cụ lấy lại key cũ và không tạo thêm.'));
   if(!keys.Gemini.bound) box.append(el('div','note','Key Gemini là key thường. Nếu Gemini báo lỗi, hãy tạo key trong aistudio.google.com.'));
