@@ -567,9 +567,9 @@ function showKeys(g,keys){
       try{
         const r=DEMO?Object.fromEntries(have.map(w=>[w==='Gemini'?'gemini':'youtube','added'])):
           await (await fetch(APP_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
-        const added=Object.values(r).filter(v=>v==='added').length, bad=Object.values(r).filter(v=>v==='invalid').length;
-        if(bad) throw new Error('bad');
-        sb.textContent=added?`Đã gửi ${added} key vào app`:'App đã có sẵn các key này';
+        const n=Object.values(r).filter(v=>v==='added'||v==='replaced'||v==='exists').length, bad=Object.values(r).filter(v=>v==='invalid').length;
+        if(bad||!n) throw new Error('bad');
+        sb.textContent=`Đã gửi ${n} key vào app`; // trùng thì app ghi đè, không cần báo riêng
       }catch{ sb.disabled=false; showErr('#err3','Chưa gửi được vào YouTube Research Tool. (1) Mở app trên máy này rồi bấm lại. (2) Trình duyệt hỏi quyền truy cập thiết bị trong mạng cục bộ → chọn Cho phép. Lỡ bấm Chặn: bấm biểu tượng cạnh địa chỉ trang → Cài đặt trang web → Truy cập mạng cục bộ → Cho phép, rồi tải lại trang.'); }
     };
     $('#dlslot').replaceChildren(dl,sb);
