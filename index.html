@@ -347,7 +347,7 @@ async function loadProjects(){
   projects.forEach(p=>{ const k=p.name.trim().toLowerCase(); if(!groups.has(k)) groups.set(k,{name:p.name,members:[]}); groups.get(k).members.push({p,n:-1,ks:[]}); });
   const gl=[...groups.values()];
   let total=0, done=0, usedTotal=0, usageErr=null;
-  const sum=()=>$('#sum').textContent=`${gl.length} dự án · ${total} key · ${usedTotal} đang dùng`+(gl.length>5?' · vượt mức khuyến nghị (5)':'')+(done<gl.length?' (đang đếm…)':'');
+  const sum=()=>$('#sum').textContent=`${gl.length} dự án · ${total} key · ${usedTotal} đang dùng`+(done<gl.length?' (đang đếm…)':'');
   sum();
   const rows=gl.map(g=>{
     const row=el('div','item'), info=el('div','pname'), tags=el('div','tags'), btns=el('div','btns');
