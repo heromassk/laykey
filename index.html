@@ -233,7 +233,7 @@ async function listProjects(){
 async function listKeys(pid){
   let r; try{ r=await call('GET',`${AK}projects/${pid}/locations/global/keys?pageSize=300`); }
   catch(e){ if(e.status===403&&(e.reason.includes('SERVICE_DISABLED')||/not been used|disabled/.test(e.message))) return []; throw e; }
-  return (r.keys||[]).map(k=>({id:k.name,name:k.displayName||'',targets:(k.restrictions?.apiTargets||[]).map(t=>t.service),bound:!!k.serviceAccountEmail,mine:(k.displayName||'').startsWith(TAG)}));
+  return (r.keys||[]).map(k=>({id:k.name,name:k.displayName||'',targets:(k.restrictions?.apiTargets||[]).map(t=>t.service),bound:!!k.serviceAccountEmail,mine:(k.displayName||'').startsWith(TAG),uid:k.uid||''}));
 }
 async function createProject(name){
   name=(name||'').replace(/[^A-Za-z0-9 \-]/g,'').trim().slice(0,30)||'API Key'; if(name.length<4) name+=' key';
@@ -264,6 +264,14 @@ async function newKey(pid,svc,label){
 }
 async function delKey(id){ await wait(AK,await call('DELETE',AK+id)); }
 async function deleteProject(id){ await wait(CRM3,await call('DELETE',CRM3+'projects/'+id)); }
+async function usage(pid){ // số lượt gọi 7 ngày qua theo từng key (Cloud Monitoring)
+  const end=new Date(), start=new Date(end-7*864e5);
+  const q=new URLSearchParams({filter:'metric.type="serviceruntime.googleapis.com/api/request_count" AND resource.type="consumed_api"',
+    'interval.startTime':start.toISOString(),'interval.endTime':end.toISOString(),'aggregation.alignmentPeriod':'604800s',
+    'aggregation.perSeriesAligner':'ALIGN_SUM','aggregation.crossSeriesReducer':'REDUCE_SUM','aggregation.groupByFields':'resource.label.credential_id'});
+  const r=await call('GET',`https://monitoring.googleapis.com/v3/projects/${pid}/timeSeries?`+q);
+  return (r.timeSeries||[]).map(t=>({cred:t.resource?.labels?.credential_id||'',n:(t.points||[]).reduce((s,p)=>s+Number(p.value?.int64Value||0),0)})).filter(x=>x.n>0);
+}
 async function testKey(which,key){
   let last;
   for(let i=0;i<9;i++){ try{ await call('GET',TEST_URL[which],null,key); return {ok:true}; }
@@ -281,7 +289,8 @@ if(DEMO){
                'dup-b-2222':[{id:'g5',name:'Gemini 5555',targets:[GEM],bound:false,mine:false}]};
   signIn=async()=>{ await sleep(400); email='khachhang@gmail.com'; token='demo'; };
   listProjects=async()=>{ await sleep(500); return fake; };
-  listKeys=async pid=>{ await sleep(200+Math.random()*500); return (store[pid]||[]).map(k=>({...k})); };
+  listKeys=async pid=>{ await sleep(200+Math.random()*500); return (store[pid]||[]).map(k=>({...k,uid:k.id})); };
+  usage=async pid=>{ await sleep(300); return (store[pid]||[]).slice(0,1).map(k=>({cred:'apikey:'+k.id,n:12})); };
   createProject=async name=>{ await sleep(1200); const p={id:'laykey-demo'+fake.length,name:name||'API Key',created:'2026-12-13'}; fake.unshift(p); return p; };
   enable=async()=>sleep(600);
   keyString=async id=>'DEMO-'+id.toUpperCase();
@@ -337,8 +346,8 @@ async function loadProjects(){
   const groups=new Map();
   projects.forEach(p=>{ const k=p.name.trim().toLowerCase(); if(!groups.has(k)) groups.set(k,{name:p.name,members:[]}); groups.get(k).members.push({p,n:-1,ks:[]}); });
   const gl=[...groups.values()];
-  let total=0, done=0;
-  const sum=()=>$('#sum').textContent=`${gl.length} dự án · ${total} key`+(gl.length>5?' · vượt mức khuyến nghị (5)':'')+(done<gl.length?' (đang đếm…)':'');
+  let total=0, done=0, usedTotal=0, usageErr=null;
+  const sum=()=>$('#sum').textContent=`${gl.length} dự án · ${total} key · ${usedTotal} đang dùng`+(gl.length>5?' · vượt mức khuyến nghị (5)':'')+(done<gl.length?' (đang đếm…)':'');
   sum();
   const rows=gl.map(g=>{
     const row=el('div','item'), info=el('div','pname'), tags=el('div','tags'), btns=el('div','btns');
@@ -349,12 +358,19 @@ async function loadProjects(){
   let idx=0;
   const worker=async()=>{ while(idx<rows.length){ const r=rows[idx++], {g,tags,btns}=r;
     await refresh(g);
+    for(const m of g.members){ // đánh dấu key có lượt gọi 7 ngày qua
+      const ks=m.ks.filter(k=>k.targets.includes(GEM)||k.targets.includes(YT)); if(!ks.length) continue;
+      try{ const u=await usage(m.p.id); ks.forEach(k=>k.used=!!k.uid&&u.some(x=>x.cred.includes(k.uid))); }
+      catch(e){ usageErr=usageErr||friendly(e); }
+    }
     const all=g.members.flatMap(m=>m.ks).filter(k=>k.targets.includes(GEM)||k.targets.includes(YT)); total+=all.length; // chỉ đếm key Gemini, YouTube
+    const used=all.filter(k=>k.used); usedTotal+=used.length;
     const pk=pickKeys(g), bad=g.members.find(m=>m.err);
     tags.replaceChildren();
     if(!all.length&&!bad) tags.append(el('span','tag no','Chưa có key'));
     if(pk.Gemini.main) tags.append(el('span','tag ok','Gemini'));
     if(pk.YouTube.main) tags.append(el('span','tag yt','YouTube'));
+    if(used.length) tags.append(el('span','tag sok','Đang dùng: '+LABELS.filter(w=>used.some(k=>k.targets.includes(SVC[w]))).join(', ')));
     if(pk.Gemini.extra.length||pk.YouTube.extra.length){ const t=el('span','tag bad','Thừa key'); t.title='Mỗi dự án chỉ được 1 key mỗi loại. Bấm Xem key để xóa key thừa.'; tags.append(t); }
     if(bad){ const t=el('span','tag','Không đọc được'); t.title=bad.err; tags.append(t); }
     r.has=!!(pk.Gemini.main||pk.YouTube.main);
@@ -367,7 +383,8 @@ async function loadProjects(){
     if(!g.members.some(m=>m.p.number===OWN)){ const x=el('button','del','Xóa dự án'); x.onclick=()=>removeGroup(g); btns.append(x); }
     done++; sum(); } };
   await Promise.all([worker(),worker(),worker(),worker()]);
-  rows.sort((a,b)=>b.has-a.has).forEach(r=>list.append(r.row)); // có key lên đầu, chưa có key xuống cuối
+  rows.sort((a,b)=>b.has-a.has).forEach(r=>list.append(r.row));
+  if(usageErr) showErr('#err2','Chưa đọc được số key đang dùng: '+usageErr); // có key lên đầu, chưa có key xuống cuối
 }
 async function removeGroup(g){
   if(busy) return;
