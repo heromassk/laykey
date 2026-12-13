@@ -51,6 +51,7 @@ footer{border-top:1px solid var(--line);background:var(--soft);color:var(--sub);
 .item:last-child{border-bottom:0}
 .grow{flex:1;min-width:170px}
 .pname{width:230px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.head>.warn{flex:0 1 330px;min-width:200px;border:1px solid #f5c2bd;background:var(--badbg);color:var(--bad);border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;line-height:1.4}
 .tags{display:flex;gap:6px;flex-wrap:wrap}
 .tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:4px;background:#eef2f7;color:#475569}
 .tag.ok{background:var(--okbg);color:var(--ok)}.tag.no{background:var(--warnbg);color:var(--warn)}.tag.bad{background:var(--badbg);color:var(--bad)}
@@ -112,7 +113,7 @@ footer{border-top:1px solid var(--line);background:var(--soft);color:var(--sub);
     <section class="step" id="s2">
       <div class="head">
         <div><h1>Chọn dự án</h1><div class="muted" id="sum">Đang đọc danh sách…</div></div>
-        <button id="b-new">Tạo dự án mới</button>
+        <div class="warn">Nếu lập quá nhiều dự án và tạo nhiều key có thể bị khóa tài khoản.</div><button id="b-new">Tạo dự án mới</button>
       </div>
       <div class="newform" id="newform">
         <b>Tạo dự án mới</b>
@@ -298,28 +299,39 @@ async function loadProjects(){
   try{ projects=await listProjects(); }catch(e){ list.replaceChildren(); showErr('#err2',friendly(e)); return; }
   list.replaceChildren();
   if(!projects.length){ list.append(el('div','loading','Tài khoản chưa có dự án nào. Bấm "Tạo dự án mới" ở trên.')); $('#sum').textContent='0 dự án'; return; }
+  // gộp các dự án trùng tên thành một dòng
+  const groups=new Map();
+  projects.forEach(p=>{ const k=p.name.trim().toLowerCase(); if(!groups.has(k)) groups.set(k,{name:p.name,members:[]}); groups.get(k).members.push({p,n:-1,ks:[]}); });
+  const gl=[...groups.values()];
   let total=0, done=0;
-  const sum=()=>$('#sum').textContent=`${projects.length} dự án · ${total} key`+(done<projects.length?' (đang đếm…)':'');
+  const sum=()=>$('#sum').textContent=`${gl.length} dự án · ${total} key`+(done<gl.length?' (đang đếm…)':'');
   sum();
-  const rows=projects.map(p=>{
+  const rows=gl.map(g=>{
     const row=el('div','item'), info=el('div','pname'), tags=el('div','tags'), btn=el('button','main','Lấy key');
-    info.textContent=p.name; info.title=p.id; tags.append(el('span','tag','Đang đếm…'));
-    btn.style.marginLeft='auto'; btn.onclick=()=>run(p,false); row.append(info,tags,btn); list.append(row); return {p,tags};
+    info.textContent=g.name; info.title=g.members.map(m=>m.p.id).join('\n');
+    tags.append(el('span','tag','Đang đếm…'));
+    btn.style.marginLeft='auto';
+    btn.onclick=()=>{ const best=g.members.slice().sort((a,b)=>b.n-a.n)[0]; run(best.p,false); };
+    row.append(info,tags,btn); list.append(row); return {g,tags};
   });
   let idx=0;
-  const worker=async()=>{ while(idx<rows.length){ const {p,tags}=rows[idx++]; tags.replaceChildren();
-    try{ const ks=await listKeys(p.id); total+=ks.length;
-      if(!ks.length) tags.append(el('span','tag no','Chưa có key'));
-      const has=s=>ks.some(k=>k.targets.includes(s));
-      if(has(GEM)) tags.append(el('span','tag ok','Gemini'));
-      if(has(YT)) tags.append(el('span','tag ok','YouTube'));
-      const other=ks.filter(k=>!k.targets.includes(GEM)&&!k.targets.includes(YT)).length;
-      if(other) tags.append(el('span','tag',`${other} key khác`));
-    }catch(e){ const t=el('span','tag','Không đọc được'); t.title=friendly(e); tags.append(t); }
+  const worker=async()=>{ while(idx<rows.length){ const {g,tags}=rows[idx++]; const all=[];
+    for(const m of g.members){
+      try{ m.ks=await listKeys(m.p.id); m.n=m.ks.length; total+=m.n; all.push(...m.ks); }
+      catch(e){ m.n=-1; m.err=friendly(e); }
+    }
+    tags.replaceChildren();
+    const bad=g.members.find(m=>m.err);
+    if(!all.length&&!bad) tags.append(el('span','tag no','Chưa có key'));
+    const has=s=>all.some(k=>k.targets.includes(s));
+    if(has(GEM)) tags.append(el('span','tag ok','Gemini'));
+    if(has(YT)) tags.append(el('span','tag ok','YouTube'));
+    const other=all.filter(k=>!k.targets.includes(GEM)&&!k.targets.includes(YT)).length;
+    if(other) tags.append(el('span','tag',`${other} key khác`));
+    if(bad){ const t=el('span','tag','Không đọc được'); t.title=bad.err; tags.append(t); }
     done++; sum(); } };
   await Promise.all([worker(),worker(),worker(),worker()]);
-}
-$('#b-new').onclick=()=>{ $('#newform').classList.add('on'); $('#newname').focus(); };
+}$('#b-new').onclick=()=>{ $('#newform').classList.add('on'); $('#newname').focus(); };
 $('#b-cancel').onclick=()=>$('#newform').classList.remove('on');
 $('#newname').addEventListener('keydown',e=>{ if(e.key==='Enter') $('#b-create').click(); });
 $('#b-create').onclick=()=>{
