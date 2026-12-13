@@ -14,12 +14,14 @@ button{font:inherit;font-weight:600;cursor:pointer;border:1px solid #cbd5e1;back
 button:hover:not(:disabled){background:var(--soft);border-color:#94a3b8}
 button.main{background:var(--brand);border-color:var(--brand);color:#fff}
 button.main:hover:not(:disabled){background:#1a43bb}
-button.view,button.rot,button.del,button.dl{color:#fff}
-button.view{background:#0f766e;border-color:#0f766e}
-button.rot{background:#c2410c;border-color:#c2410c}
-button.del{background:#b42318;border-color:#b42318}
-button.dl{background:#334155;border-color:#334155}
-button.view:hover:not(:disabled),button.rot:hover:not(:disabled),button.del:hover:not(:disabled),button.dl:hover:not(:disabled){filter:brightness(.9);color:#fff}
+button.view{color:#0f766e;border-color:#0f766e}
+button.rot{color:#c2410c;border-color:#c2410c}
+button.del{color:#b42318;border-color:#b42318}
+button.view:hover:not(:disabled){background:#e6f4f2;border-color:#0f766e}
+button.rot:hover:not(:disabled){background:#fdeee6;border-color:#c2410c}
+button.del:hover:not(:disabled){background:#fdecea;border-color:#b42318}
+button.dl{background:#334155;border-color:#334155;color:#fff}
+button.dl:hover:not(:disabled){background:#1e293b;border-color:#1e293b;color:#fff}
 button:disabled{opacity:.5;cursor:not-allowed}
 button:focus-visible,input:focus-visible{outline:3px solid #93b4fb;outline-offset:1px}
 input{font:inherit;border:1px solid #cbd5e1;border-radius:6px;padding:7px 10px;width:260px;max-width:100%}
@@ -66,7 +68,7 @@ footer{border-top:1px solid var(--line);background:var(--soft);color:var(--sub);
 .head>.warn{flex:1 1 auto;min-width:0;border:1px solid #f5c2bd;background:var(--badbg);color:var(--bad);border-radius:6px;padding:7px 12px;font-size:12.5px;font-weight:600;line-height:1.4}
 .tags{display:flex;gap:6px;flex-wrap:wrap}
 .tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:4px;background:#eef2f7;color:#475569}
-.tag.ok{background:#15803d;color:#fff}.tag.yt{background:#2563eb;color:#fff}.tag.no{background:#fbbf24;color:#422006}.tag.bad{background:#dc2626;color:#fff}
+.tag.ok{background:#15803d;color:#fff}.tag.yt{background:#2563eb;color:#fff}.tag.no{background:#fbbf24;color:#422006}.tag.bad{background:#dc2626;color:#fff}.tag.sok{background:var(--okbg);color:var(--ok)}.tag.sbad{background:var(--badbg);color:var(--bad)}
 .newform{display:none;border:1px dashed #94a3b8;border-radius:8px;padding:16px;margin-bottom:14px}
 .newform.on{display:block}
 .newform .row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 6px}
@@ -444,7 +446,7 @@ async function run(g,mode,isNew){
 function setTag(w,r){
   const t=$('#tag-'+w); if(!t) return;
   if(!r){ t.className='tag'; t.textContent='Đang kiểm tra…'; t.title=''; return; }
-  t.className='tag '+(r.ok?'ok':'bad'); t.textContent=r.ok?'Chạy được':'Chưa chạy'; t.title=r.msg||'';
+  t.className='tag '+(r.ok?'sok':'sbad'); t.textContent=r.ok?'Chạy được':'Chưa chạy'; // trạng thái: kiểu nhạt, khác nhãn phân loại t.title=r.msg||'';
 }
 function showKeys(g,keys){
   const box=$('#keys'); box.replaceChildren();
